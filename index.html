@@ -403,7 +403,10 @@ async function autoSchedulePlan(){
  $('autoSchedule').disabled=false;$('autoSchedule').textContent='Распределить выбранные площадки по очередности';
 }
 let autoUnscheduled=[];
-$('autoSchedule').onclick=autoSchedulePlan;
+$('autoSchedule').onclick=()=>autoSchedulePlan().catch(e=>{
+ const b=$('autoSchedule');if(b){b.disabled=false;b.textContent='Распределить выбранные площадки по очередности';}
+ const info=$('autoPlanInfo');if(info)info.innerHTML='<div class="check bad">Ошибка автоматического распределения: '+esc(e?.message||String(e)) +'. План не изменён. Повтори попытку или проверь исходные данные.</div>';
+});
 function restoreUnscheduled(id){const x=autoUnscheduled.find(v=>v.id===id);if(!x)return;autoUnscheduled=autoUnscheduled.filter(v=>v.id!==id);visits.push({id,date:$('startDate').value,zone:'Чистая зона',duration:60,reason:$('purpose').value||'Плановый визит'});invalidateRoutes();render()}
 function renderMatrixTable(){
  const el=$('matrixTable');if(!el||!DB.matrix)return;
