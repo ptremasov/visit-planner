@@ -146,7 +146,13 @@ async function autoSchedulePlan(){
    if(!eligible.length)break;
    eligible.sort((a,b)=>{
     const oa=getObj(a.id),ob=getObj(b.id);
-    // Сначала минимизируем обязательный карантинный интервал, затем расстояние.
+    // Пока остались допустимые площадки той же группы, завершаем эту группу.
+    // Это не отменяет матрицу: переход всё равно возможен только после нужного числа ночей.
+    const lastGroup=lastScheduled?groupKey(getObj(lastScheduled.id)?.group):null;
+    const sameA=lastGroup&&groupKey(oa.group)===lastGroup?0:1;
+    const sameB=lastGroup&&groupKey(ob.group)===lastGroup?0:1;
+    if(sameA!==sameB)return sameA-sameB;
+    // Затем минимизируем обязательный интервал, после него расстояние.
     const wa=lastScheduled?Number(specialWait(lastScheduled,a,role)??999999):0;
     const wb=lastScheduled?Number(specialWait(lastScheduled,b,role)??999999):0;
     if(wa!==wb)return wa-wb;
