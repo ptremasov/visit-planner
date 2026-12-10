@@ -176,7 +176,8 @@ function checkVisit(v){
  const idx=ordered.indexOf(v);
  if(idx>0){
   const prev=ordered[idx-1],p=getObj(prev.id),prevKey=bioMatrixKey(p),val=matrixCell(prevKey,currentKey);
-  if(val===null||val===undefined||val==='')out.push(['warn','В исходной матрице пустая ячейка перехода «'+prevKey+' → '+currentKey+'». Пустое значение не считается нулём; нужна ручная проверка.']);
+  if(sameSKPhaseSequence(prev,v))out.push(['info','Допустимая последовательность чистых зон одного СК по специальному правилу 1; требуется совпадение подтверждённых статусов здоровья.']);
+  else if(val===null||val===undefined||val==='')out.push(['warn','В исходной матрице пустая ячейка перехода «'+prevKey+' → '+currentKey+'». Пустое значение не считается нулём; нужна ручная проверка.']);
   else{
    const diff=dayDiff(prev.date,v.date),n=Number(val);
    if(diff<n)out.push(['bad','Недостаточный интервал: исходная матрица требует '+n+' ноч.; между датами '+diff+' дн.']);
@@ -484,7 +485,9 @@ function orderedVisitsFromFeature(feature,items){
 }
 function bioOrderErrors(candidateVisits){
  const saved=visits;visits=candidateVisits.slice().sort((a,b)=>a.date.localeCompare(b.date));
- let errors=[];visits.forEach((v,i)=>checkVisit(v).forEach(c=>{if(c[0]==='bad')errors.push(c[1])}));
+ let errors=[];visits.forEach((v,i)=>checkVisit(v).forEach(c=>{
+  if(c[0]==='bad'||(c[0]==='warn'&&c[1].startsWith('В исходной матрице пустая ячейка перехода')))errors.push(c[1]);
+ }));
  visits=saved;return [...new Set(errors)];
 }
 function fmtMin(sec){let m=Math.round(Number(sec||0)/60);return Math.floor(m/60)+' ч '+(m%60)+' мин'}
@@ -494,6 +497,18 @@ function addRouteToMap(feature,dayIndex,stops,start,finish=start){
  const layer=L.geoJSON(feature,{style:{color:colors[dayIndex%colors.length],weight:5,opacity:.85}}).addTo(routeMap);routeLayers.push(layer);
  const pts=[{lat:start.lat,lon:start.lon,name:'Старт · '+(start.name||'начальная точка'),home:true},...stops.map((v,i)=>{let o=getObj(v.id);return {lat:o.lat,lon:o.lon,name:o.name,group:o.group,index:i+1}})];if(finish&&(Math.abs(finish.lat-start.lat)>0.00001||Math.abs(finish.lon-start.lon)>0.00001))pts.push({lat:finish.lat,lon:finish.lon,name:'Ночёвка · '+(finish.name||'гостиница'),home:true});
  pts.forEach(p=>{let marker=L.circleMarker([p.lat,p.lon],{radius:p.home?8:7,color:'#fff',weight:2,fillColor:p.home?'#222':colors[dayIndex%colors.length],fillOpacity:1}).addTo(routeMap);marker.bindPopup(p.home?'<b>Старт и финиш</b><br>'+esc(p.name):'<b>'+p.index+'. '+esc(p.name)+'</b><br>'+esc(p.group||'Группа не назначена'));routeMarkers.push(marker)});
+}
+async function requestOptimizedVisits(items,start){
+ if(items.length<2)return items.slice();
+ const points=[start,...items.map(v=>{const o=getObj(v.id);return {lat:Number(o.lat),lon:Number(o.lon)}})];
+ const coords=points.map(p=>p.lon+','+p.lat).join(';');
+ const u=new URL('https://router.project-osrm.org/trip/v1/driving/'+coords);
+ u.searchParams.set('roundtrip','true');u.searchParams.set('source','first');
+ u.searchParams.set('overview','false');u.searchParams.set('steps','false');
+ const r=await fetch(u);const j=await r.json();
+ if(!r.ok||j.code!=='Ok'||!j.trips?.length||!j.waypoints||j.waypoints.length!==points.length)throw new Error(j.message||j.code||('HTTP '+r.status));
+ const ordered=j.waypoints.map((w,inputIndex)=>({w,inputIndex})).filter(x=>x.inputIndex>0).sort((a,b)=>a.w.waypoint_index-b.w.waypoint_index).map(x=>items[x.inputIndex-1]);
+ return ordered.length===items.length?ordered:items.slice();
 }
 async function requestRoute(points){
  const coords=points.map(p=>p.lon+','+p.lat).join(';');
@@ -521,18 +536,24 @@ async function buildRoutes(){
    const overnightPoint=getTripOvernightPoint();
    const dayStart=(di>0&&overnightPoint)?overnightPoint:start;
    const dayFinish=(overnightPoint)?overnightPoint:start;
-   const points=[dayStart,...dayItems.map(v=>{let o=getObj(v.id);return {lat:Number(o.lat),lon:Number(o.lon),name:o.name}}),dayFinish];
-   let feature=await requestRoute(points);
-   let proposed=orderedVisitsFromFeature(feature,dayItems);
-   let proposedWorking=working.map(v=>v.date===date?(proposed.find(x=>x.id===v.id)||v):v);
-   let bioErrors=bioOrderErrors(proposedWorking);
-   let applied=dayItems.length>1&&proposed.some((v,i)=>v.id!==dayItems[i].id),note='';
-   if(applied&&bioErrors.length){
-     note='Оптимизированный порядок не применён: он конфликтует с текущей проверкой биобезопасности. Оставлен исходный порядок; проверь специальные правила вручную.';
-     feature=await requestRoute(points);proposed=dayItems.slice();applied=false;
-   }else if(applied){
-     working=proposedWorking;note='Порядок остановок сохранён как в плане. Проверка не заменяет официальное разрешение.';
-   }else note='Маршрут рассчитан по дорожной сети. Порядок остановок не менялся.';
+   let proposed=dayItems.slice(),note='';
+   if(dayItems.length>1){
+    try{
+     const optimized=await requestOptimizedVisits(dayItems,dayStart);
+     const proposedWorking=working.filter(v=>v.date!==date);
+     const insertAt=working.findIndex(v=>v.date===date);
+     proposedWorking.splice(insertAt<0?proposedWorking.length:insertAt,0,...optimized);
+     const bioErrors=bioOrderErrors(proposedWorking);
+     if(bioErrors.length){
+      note='Оптимизированный порядок отклонён: он создаёт конфликт или неоднозначный переход по матрице биобезопасности. Сохранён исходный порядок.';
+     }else{
+      proposed=optimized;working=proposedWorking;
+      note=proposed.some((v,i)=>v.id!==dayItems[i].id)?'Порядок остановок оптимизирован по дорожной сети и прошёл проверку известных ограничений биобезопасности.':'Порядок остановок уже оптимален по расчёту дорожного сервиса.';
+     }
+    }catch(e){note='Сервис оптимизации недоступен. Сохранён исходный порядок; маршрут будет построен по плану.';}
+   }else note='Одна остановка: дополнительная оптимизация порядка не требуется.';
+   const points=[dayStart,...proposed.map(v=>{let o=getObj(v.id);return {lat:Number(o.lat),lon:Number(o.lon),name:o.name}}),dayFinish];
+   const feature=await requestRoute(points);
    const props=feature.properties||{},legs=props.legs||[];
    const totalTime=props.time||legs.reduce((s,l)=>s+Number(l.time||0),0);
    const totalDist=props.distance||legs.reduce((s,l)=>s+Number(l.distance||0),0);
