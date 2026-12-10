@@ -272,6 +272,7 @@ function computeGroupPriority(items,roadMatrix,start){
 }
 async function autoSchedulePlan(){
  if(!visits.length){$('autoPlanInfo').textContent='Сначала выбери площадки в каталоге.';return}
+ if($('tripMode')?.value==='yes'&&!getTripOvernightPoint()){$('autoPlanInfo').textContent='Для командировки укажи адрес гостиницы / места ночёвки и найди его на карте.';return}
  const role=$('role').value,mode=$('mode').value,startDate=$('startDate').value||new Date().toISOString().slice(0,10);
  const pending=visits.map(v=>({...v})),scheduled=[],unresolved=[],maxWorkDays=mode==='day'?1:5;
  let cursorDate=startDate,workDays=0,currentPoint=getStartPoint(),lastScheduled=null;
@@ -443,10 +444,10 @@ function bioOrderErrors(candidateVisits){
 }
 function fmtMin(sec){let m=Math.round(Number(sec||0)/60);return Math.floor(m/60)+' ч '+(m%60)+' мин'}
 function fmtKm(m){return (Number(m||0)/1000).toFixed(1)+' км'}
-function addRouteToMap(feature,dayIndex,stops,start){
+function addRouteToMap(feature,dayIndex,stops,start,finish=start){
  const colors=['#b51f2b','#1769aa','#22804b','#8653a6','#bd6b14','#178b91'];
  const layer=L.geoJSON(feature,{style:{color:colors[dayIndex%colors.length],weight:5,opacity:.85}}).addTo(routeMap);routeLayers.push(layer);
- const pts=[{lat:start.lat,lon:start.lon,name:'Старт / финиш',home:true},...stops.map((v,i)=>{let o=getObj(v.id);return {lat:o.lat,lon:o.lon,name:o.name,group:o.group,index:i+1}})];
+ const pts=[{lat:start.lat,lon:start.lon,name:'Старт · '+(start.name||'начальная точка'),home:true},...stops.map((v,i)=>{let o=getObj(v.id);return {lat:o.lat,lon:o.lon,name:o.name,group:o.group,index:i+1}})];if(finish&&(Math.abs(finish.lat-start.lat)>0.00001||Math.abs(finish.lon-start.lon)>0.00001))pts.push({lat:finish.lat,lon:finish.lon,name:'Ночёвка · '+(finish.name||'гостиница'),home:true});
  pts.forEach(p=>{let marker=L.circleMarker([p.lat,p.lon],{radius:p.home?8:7,color:'#fff',weight:2,fillColor:p.home?'#222':colors[dayIndex%colors.length],fillOpacity:1}).addTo(routeMap);marker.bindPopup(p.home?'<b>Старт и финиш</b><br>'+esc(p.name):'<b>'+p.index+'. '+esc(p.name)+'</b><br>'+esc(p.group||'Группа не назначена'));routeMarkers.push(marker)});
 }
 async function requestRoute(points){
@@ -460,6 +461,7 @@ async function requestRoute(points){
 async function buildRoutes(){
  
  const start=getStartPoint();
+ if($('tripMode')?.value==='yes'&&!getTripOvernightPoint()){$('routeInfo').textContent='Для командировки укажи адрес гостиницы / места ночёвки и найди его на карте.';return}
  if(!visits.length){$('routeInfo').textContent='Сначала добавь площадки в план.';return}
  if(!start){$('routeInfo').textContent='Сначала определи адрес дома/офиса кнопкой «Найти адрес и определить координаты». Ручные координаты тоже можно указать.';return}
  const dates=[...new Set(visits.map(v=>v.date))].sort();
@@ -489,7 +491,7 @@ async function buildRoutes(){
    const props=feature.properties||{},legs=props.legs||[];
    const totalTime=props.time||legs.reduce((s,l)=>s+Number(l.time||0),0);
    const totalDist=props.distance||legs.reduce((s,l)=>s+Number(l.distance||0),0);
-   addRouteToMap(feature,di,proposed,dayStart);
+   addRouteToMap(feature,di,proposed,dayStart,dayFinish);
    const stopHtml=proposed.map((v,i)=>{let o=getObj(v.id);let leg=legs[i];let eta=leg?fmtMin(leg.time):'';const nav='yandexnavi://build_route_on_map?lat_to='+encodeURIComponent(o.lat)+'&lon_to='+encodeURIComponent(o.lon);return `<div class="route-step"><b>${i+1}. ${esc(o.name)}</b> · ${esc(o.group||'Группа не назначена')} ${eta?'· дорога от предыдущей точки '+eta:''} · визит ${Number(v.duration||60)} мин · <a href="${nav}">Навигатор ↗</a></div>`}).join('');
    const yandexRoute='https://yandex.ru/maps/?rtext='+[dayStart,...proposed.map(v=>{const o=getObj(v.id);return {lat:o.lat,lon:o.lon}}),dayFinish].map(p=>encodeURIComponent(p.lat+','+p.lon)).join('~')+'&rtt=auto';allSummary.push(`<div class="check info"><b>${date}</b> · ${fmtKm(totalDist)} · в пути ${fmtMin(totalTime)} · посещения ${dayItems.reduce((s,v)=>s+Number(v.duration||60),0)} мин<br>${esc(note)}</div>${stopHtml}<div class="small" style="margin:5px 0 12px">Маршрут включает выезд из начальной точки дня и возвращение туда же. <a target="_blank" rel="noopener" href="${yandexRoute}">Весь маршрут в Яндекс Картах ↗</a></div>`);
   }
