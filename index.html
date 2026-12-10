@@ -93,11 +93,25 @@ function haversineKm(a,b){
  const x=Math.sin(da/2)**2+Math.cos(a.lat*p)*Math.cos(b.lat*p)*Math.sin(dl/2)**2;
  return 2*R*Math.asin(Math.sqrt(x));
 }
-function autoSchedulePlan(){
+async function requestRoadMatrix(selected,start){
+ const points=[];
+ if(start)points.push({id:'__start__',lat:Number(start.lat),lon:Number(start.lon)});
+ selected.forEach(v=>{const o=getObj(v.id);if(o&&Number.isFinite(Number(o.lat))&&Number.isFinite(Number(o.lon)))points.push({id:String(v.id),lat:Number(o.lat),lon:Number(o.lon)})});
+ if(points.length<2||points.length>80||points.length!==selected.length+(start?1:0))return null;
+ const coords=points.map(p=>p.lon+','+p.lat).join(';');
+ const u=new URL('https://router.project-osrm.org/table/v1/driving/'+coords);
+ u.searchParams.set('annotations','distance,duration');
+ try{const r=await fetch(u);const j=await r.json();if(!r.ok||j.code!=='Ok'||!j.distances)return null;
+  const index={};points.forEach((p,i)=>index[p.id]=i);return {distances:j.distances,durations:j.durations||[],index,hasStart:!!start};
+ }catch(e){return null}
+}
+async function autoSchedulePlan(){
  if(!visits.length){$('autoPlanInfo').textContent='Сначала выбери площадки в каталоге.';return}
  const role=$('role').value,mode=$('mode').value,startDate=$('startDate').value||new Date().toISOString().slice(0,10);
  const pending=visits.map(v=>({...v})),scheduled=[],unresolved=[],maxWorkDays=mode==='day'?1:5;
  let cursorDate=startDate,workDays=0,currentPoint=getStartPoint(),lastScheduled=null;
+ $('autoSchedule').disabled=true;$('autoSchedule').textContent='Рассчитываю допустимые даты и расстояния…';
+ const roadMatrix=await requestRoadMatrix(pending,currentPoint);let currentNode=roadMatrix?(roadMatrix.hasStart?'__start__':null):null;
  while(pending.length&&workDays<maxWorkDays){
   if(isWeekend(cursorDate)){cursorDate=addDays(cursorDate,1);continue}
   workDays++;let dayList=[];
@@ -120,15 +134,16 @@ function autoSchedulePlan(){
    if(!eligible.length)break;
    eligible.sort((a,b)=>{
     const oa=getObj(a.id),ob=getObj(b.id);
-    const da=currentPoint?haversineKm(currentPoint,{lat:oa.lat,lon:oa.lon}):0;
-    const db=currentPoint?haversineKm(currentPoint,{lat:ob.lat,lon:ob.lon}):0;
+    let da=0,db=0;
+    if(roadMatrix&&currentNode!==null){const from=roadMatrix.index[String(currentNode)];const ia=roadMatrix.index[String(a.id)],ib=roadMatrix.index[String(b.id)];da=roadMatrix.distances[from]?.[ia]??999999999;db=roadMatrix.distances[from]?.[ib]??999999999;}
+    else if(currentPoint){da=haversineKm(currentPoint,{lat:oa.lat,lon:oa.lon});db=haversineKm(currentPoint,{lat:ob.lat,lon:ob.lon});}
     return da-db||String(oa.name).localeCompare(String(ob.name),'ru');
    });
    const chosen=eligible[0],obj=getObj(chosen.id);
    chosen.date=cursorDate;
    scheduled.push(chosen);dayList.push(chosen);
    pending.splice(pending.findIndex(x=>x.id===chosen.id),1);
-   currentPoint={lat:Number(obj.lat),lon:Number(obj.lon)};
+   currentPoint={lat:Number(obj.lat),lon:Number(obj.lon)};if(roadMatrix)currentNode=String(chosen.id);
    lastScheduled=chosen;
   }
   cursorDate=addDays(cursorDate,1);
@@ -147,11 +162,12 @@ function autoSchedulePlan(){
  const lines=['Распределено автоматически: '+scheduled.length+' из '+(scheduled.length+unresolved.length)+' площадок.'];
  if(mode==='week')lines.push('Период: до 5 рабочих дней, суббота и воскресенье пропущены.');
  if(!currentPoint)lines.push('Начальная точка не задана: порядок внутри дня выбран без учёта расстояния.');
- lines.push('Очередность внутри дня выбрана по прямой дистанции; дорожное время и маршрут рассчитываются отдельно.');
+ lines.push(roadMatrix?'Очередность внутри дня выбрана по дорожной матрице расстояний OSRM.':'Дорожная матрица недоступна или слишком велика; порядок внутри дня выбран по прямой дистанции.');
  if(unresolved.length)lines.push('Не распределены: '+unresolved.map(x=>x.name+' — '+x.why).join(' | '));
  lines.push('Правило 3: причина визита обязательна; разрешения: '+($('permissionStatus')?.value==='received'?'отмечены как полученные':'ожидаются / не подтверждены')+'.');
  lines.push('Правила, для которых в реестре не хватает статуса здоровья СК, идентификатора СК или подтверждения тестов, не подменяются догадками и требуют ручной проверки.');
  $('autoPlanInfo').innerHTML=lines.map(x=>'<div class="check '+(unresolved.length?'warn':'info')+'">'+esc(x)+'</div>').join('');
+ $('autoSchedule').disabled=false;$('autoSchedule').textContent='Распределить выбранные площадки по очередности';
 }
 let autoUnscheduled=[];
 $('autoSchedule').onclick=autoSchedulePlan;
