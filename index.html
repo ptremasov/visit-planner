@@ -208,8 +208,10 @@ function sameSKPhaseSequence(prev,candidate){
  const sa=stage(p),sb=stage(o);return sa>=0&&sb===sa+1;
 }
 function specialWait(prev,candidate,role){
- const p=getObj(prev.id),o=getObj(candidate.id);if(groupKey(p?.group)==='8')return 14;if(sameSKPhaseSequence(prev,candidate))return 0;let n=Number(matrixCell(bioMatrixKey(p),bioMatrixKey(o)));
- if(matrixCell(bioMatrixKey(p),bioMatrixKey(o))===null||matrixCell(bioMatrixKey(p),bioMatrixKey(o))===undefined||!Number.isFinite(n))return null;
+ const p=getObj(prev.id),o=getObj(candidate.id);if(groupKey(p?.group)==='8')return 14;if(sameSKPhaseSequence(prev,candidate))return 0;
+ const raw=matrixCell(bioMatrixKey(p),bioMatrixKey(o));
+ if(raw===null||raw===undefined||raw===''||String(raw).trim()==='')return null;
+ const n=Number(raw);if(!Number.isFinite(n))return null;
  if(prev.zone==='Офис / СКК / МХБ'&&candidate.zone==='Чистая зона')n=Math.max(n,1);
  const pt=siteText(p),ct=siteText(o),r=String(role||'');
  if(r.includes('СУП')&&(/нуклеус 1|нуклеус рогово|хрячник/.test(pt))&&/мтр/.test(ct))n=Math.max(n,1);
