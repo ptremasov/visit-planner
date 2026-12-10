@@ -378,9 +378,10 @@ function hav(a,b){let R=6371,p=Math.PI/180,d1=(b.lat-a.lat)*p,d2=(b.lon-a.lon)*p
 function initRouteMap(){if(routeMap)return;routeMap=L.map('routeMap').setView([52.97,36.07],7);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(routeMap)}
 function clearRouteMap(){if(!routeMap)return;routeLayers.forEach(x=>routeMap.removeLayer(x));routeMarkers.forEach(x=>routeMap.removeLayer(x));routeLayers=[];routeMarkers=[]}
 function setGeoStatus(msg){$('geoResults').textContent=msg}
-try{const savedStart=JSON.parse(localStorage.getItem('plannerStart')||'{}');['startType','startName','startLat','startLon'].forEach(id=>{if(savedStart[id]!==undefined&&$(id))$(id).value=savedStart[id]})}catch(e){}
-function saveStartPoint(){const x={};['startType','startName','startLat','startLon'].forEach(id=>x[id]=$(id).value);localStorage.setItem('plannerStart',JSON.stringify(x))}
-['startType','startName','startLat','startLon'].forEach(id=>$(id)?.addEventListener('change',saveStartPoint));
+try{const savedStart=JSON.parse(localStorage.getItem('plannerStart')||'{}');['startType','startName','startLat','startLon','tripMode','tripHotelAddress','tripHotelLat','tripHotelLon'].forEach(id=>{if(savedStart[id]!==undefined&&$(id))$(id).value=savedStart[id]});}catch(e){}
+function saveStartPoint(){const x={};['startType','startName','startLat','startLon','tripMode','tripHotelAddress','tripHotelLat','tripHotelLon'].forEach(id=>{if($(id))x[id]=$(id).value});localStorage.setItem('plannerStart',JSON.stringify(x))}
+['startType','startName','startLat','startLon','tripMode','tripHotelAddress','tripHotelLat','tripHotelLon'].forEach(id=>$(id)?.addEventListener('change',saveStartPoint));
+if($('tripMode')?.value==='yes')$('tripHotelBox')?.classList.remove('hide');
 async function geocodeStart(){
  const address=$('startName').value.trim();
  if(!address){setGeoStatus('Сначала введи адрес, населённый пункт или название места.');return}
@@ -418,7 +419,7 @@ $('tripMode')?.addEventListener('change',updateTripMode);
 $('tripHotelFind')?.addEventListener('click',async()=>{
  const address=$('tripHotelAddress').value.trim();if(!address){$('tripHotelStatus').textContent='Укажи адрес гостиницы или места ночёвки.';return;}
  $('tripHotelStatus').textContent='Ищу адрес…';
- try{const u=new URL('https://nominatim.openstreetmap.org/search');u.searchParams.set('q',address);u.searchParams.set('format','jsonv2');u.searchParams.set('limit','1');u.searchParams.set('accept-language','ru');const r=await fetch(u,{headers:{'Accept':'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();if(!a.length)throw new Error('Адрес не найден');$('tripHotelLat').value=Number(a[0].lat).toFixed(7);$('tripHotelLon').value=Number(a[0].lon).toFixed(7);$('tripHotelAddress').value=a[0].display_name||address;$('tripHotelStatus').textContent='Место ночёвки найдено. На следующий день маршрут будет начинаться и заканчиваться здесь.';invalidateRoutes();}
+ try{const u=new URL('https://nominatim.openstreetmap.org/search');u.searchParams.set('q',address);u.searchParams.set('format','jsonv2');u.searchParams.set('limit','1');u.searchParams.set('accept-language','ru');const r=await fetch(u,{headers:{'Accept':'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();if(!a.length)throw new Error('Адрес не найден');$('tripHotelLat').value=Number(a[0].lat).toFixed(7);$('tripHotelLon').value=Number(a[0].lon).toFixed(7);$('tripHotelAddress').value=a[0].display_name||address;saveStartPoint();$('tripHotelStatus').textContent='Место ночёвки найдено. На следующий день маршрут будет начинаться и заканчиваться здесь.';invalidateRoutes();}
  catch(e){$('tripHotelStatus').textContent='Не удалось определить адрес: '+e.message;}
 });
 function orderedVisitsFromFeature(feature,items){
@@ -515,7 +516,7 @@ function renderObjectsMap(){
   objectMapMarkers.push(m);
  });
  const syncLabels=()=>{const show=objectsMap.getZoom()>=10;objectMapMarkers.forEach(m=>{const t=m.getTooltip();if(!t)return;if(show){if(!objectsMap.hasLayer(t))m.openTooltip();}else m.closeTooltip();});};
- objectsMap.off('zoomend',syncLabels);objectsMap.on('zoomend',syncLabels);syncLabels();
+ objectsMap.off('zoomend');objectsMap.on('zoomend',syncLabels);syncLabels();
  $('objectMapInfo').textContent='Показано '+found.length+' из '+DB.objects.length+' объектов. Красные точки — площадки с назначенной группой; серые — остальные.';
  if(found.length){const bounds=L.latLngBounds(found.map(o=>[Number(o.lat),Number(o.lon)]));objectsMap.fitBounds(bounds.pad(.08));}
  setTimeout(()=>objectsMap.invalidateSize(),120);
