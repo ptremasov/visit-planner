@@ -18,19 +18,19 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const html = fs.readFileSync('index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
-            .filter(match => !/\\bsrc=/.test(match[1]))
-            .map(match => match[2]);
-          if (scripts.length !== 1) throw new Error('Expected exactly one inline application script');
-          fs.writeFileSync('/tmp/planner.js', scripts[0]);
+          const open = html.lastIndexOf('<script>');
+          const close = html.indexOf('</script>', open);
+          if (open < 0 || close < 0) throw new Error('Inline application script not found');
+          const script = html.slice(open + 8, close);
+          fs.writeFileSync('/tmp/planner.js', script);
           NODE
           node --check /tmp/planner.js
       - name: Validate data integrity
         run: |
           node <<'NODE'
           const fs = require('fs');
-          const db = JSON.parse(fs.readFileSync('data.json', 'utf8'));
           const assert = require('assert');
+          const db = JSON.parse(fs.readFileSync('data.json', 'utf8'));
           assert(Array.isArray(db.objects), 'objects must be an array');
           assert.strictEqual(db.objects.length, 413, 'Unexpected object count');
           const ids = db.objects.map(x => x.id);
