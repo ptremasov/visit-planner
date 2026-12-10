@@ -577,9 +577,24 @@ async function buildRoutes(){
    const props=feature.properties||{},legs=props.legs||[];
    const totalTime=props.time||legs.reduce((s,l)=>s+Number(l.time||0),0);
    const totalDist=props.distance||legs.reduce((s,l)=>s+Number(l.distance||0),0);
+   const departure=$('workStart')?.value||'',workEnd=$('workEnd')?.value||'';
+   let timeHtml='';
+   if(proposed.length===1&&departure&&workEnd&&legs.length>=2){
+    const toSite=Number(legs[0].time||0),fromSite=Number(legs[1].time||0);
+    const [dh,dm]=departure.split(':').map(Number),[eh,em]=workEnd.split(':').map(Number);
+    const departMin=dh*60+dm,finishMin=eh*60+em,arrivalMin=departMin+Math.round(toSite/60),returnMin=finishMin+Math.round(fromSite/60);
+    const clock=m=>String(Math.floor((((m%1440)+1440)%1440)/60)).padStart(2,'0')+':'+String(((m%60)+60)%60).padStart(2,'0');
+    const arrival=clock(arrivalMin),returnAt=clock(returnMin),late=arrivalMin>finishMin;
+    timeHtml='<div class="check '+(late?'warn':'info')+'"><b>Рабочий день:</b> выезд '+esc(departure)+' · прибытие по расчёту дорожного сервиса около '+esc(arrival)+'. '+(late?'Прибытие позже окончания рабочего дня '+esc(workEnd)+'.':'На площадке: с '+esc(arrival)+' до '+esc(workEnd)+'.')+' После окончания рабочего дня дорога до '+(overnightPoint?'места ночёвки':'начальной точки')+' около '+fmtMin(fromSite)+'; прибытие ориентировочно '+esc(returnAt)+'.</div>';
+    if(late)timeHtml+='<div class="check '+($('timeMode')?.value==='hard'?'bad':'warn')+'">'+($('timeMode')?.value==='hard'?'Строгое ограничение нарушено.':'Мягкое ограничение превышено.')+' Нужно перенести визит или изменить начальную точку / время выезда.</div>';
+   }else if(proposed.length>1){
+    timeHtml='<div class="check warn">На одну дату назначено несколько площадок. По принятому правилу сотрудник остаётся на площадке до конца рабочего дня. Разнеси визиты по разным датам.</div>';
+   }else if(departure||workEnd){
+    timeHtml='<div class="check info">Для расчёта времени прибытия и возвращения укажи оба значения: время выезда и окончание рабочего дня.</div>';
+   }
    addRouteToMap(feature,di,proposed,dayStart,dayFinish);
    const stopHtml=proposed.map((v,i)=>{let o=getObj(v.id);let leg=legs[i];let eta=leg?fmtMin(leg.time):'';const nav='yandexnavi://build_route_on_map?lat_to='+encodeURIComponent(o.lat)+'&lon_to='+encodeURIComponent(o.lon);return `<div class="route-step"><b>${i+1}. ${esc(o.name)}</b> · ${esc(o.group||'Группа не назначена')} ${eta?'· дорога от предыдущей точки '+eta:''} · визит ${Number(v.duration||60)} мин · <a href="${nav}">Навигатор ↗</a></div>`}).join('');
-   const yandexRoute='https://yandex.ru/maps/?rtext='+[dayStart,...proposed.map(v=>{const o=getObj(v.id);return {lat:o.lat,lon:o.lon}}),dayFinish].map(p=>encodeURIComponent(p.lat+','+p.lon)).join('~')+'&rtt=auto';allSummary.push(`<div class="check info"><b>${date}</b> · ${fmtKm(totalDist)} · в пути ${fmtMin(totalTime)} · посещения ${dayItems.reduce((s,v)=>s+Number(v.duration||60),0)} мин<br>${esc(note)}</div>${stopHtml}<div class="small" style="margin:5px 0 12px">Маршрут включает выезд из начальной точки дня и возвращение туда же. <a target="_blank" rel="noopener" href="${yandexRoute}">Весь маршрут в Яндекс Картах ↗</a></div>`);
+   const yandexRoute='https://yandex.ru/maps/?rtext='+[dayStart,...proposed.map(v=>{const o=getObj(v.id);return {lat:o.lat,lon:o.lon}}),dayFinish].map(p=>encodeURIComponent(p.lat+','+p.lon)).join('~')+'&rtt=auto';allSummary.push(`<div class="check info"><b>${date}</b> · ${fmtKm(totalDist)} · в пути ${fmtMin(totalTime)}<br>${esc(note)}</div>${timeHtml}${stopHtml}<div class="small" style="margin:5px 0 12px">Маршрут включает выезд из начальной точки дня и возвращение туда же. <a target="_blank" rel="noopener" href="${yandexRoute}">Весь маршрут в Яндекс Картах ↗</a></div>`);
   }
   visits=working;routeSummaryHtml=allSummary.join('')+'<div class="small">Маршруты построены по дорожной сети OSRM/OpenStreetMap. Это ориентировочная оценка, без данных о пробках. Расчёт времени не учитывает пробки в реальном времени; это оценка по модели сервиса. Карта: © OpenStreetMap contributors.</div>';
   $('routeInfo').innerHTML=routeSummaryHtml;render();
