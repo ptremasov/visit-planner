@@ -555,8 +555,8 @@ function renderObjectsMap(){
   m.bindTooltip(esc(o.name),{permanent:true,direction:'top',offset:[0,-7],className:'site-map-label'});
   objectMapMarkers.push(m);
  });
- const syncLabels=()=>{const show=objectsMap.getZoom()>=10;objectMapMarkers.forEach(m=>{const t=m.getTooltip();if(!t)return;if(show){if(!objectsMap.hasLayer(t))m.openTooltip();}else m.closeTooltip();});};
- objectsMap.off('zoomend');objectsMap.on('zoomend',syncLabels);syncLabels();
+ const syncLabels=()=>{const show=objectsMap.getZoom()>=9;objectMapMarkers.forEach(m=>{const t=m.getTooltip();if(!t)return;if(show){m.openTooltip();}else{m.closeTooltip();}});};
+ objectsMap.off('zoomend',syncLabels);objectsMap.off('moveend',syncLabels);objectsMap.on('zoomend moveend',syncLabels);syncLabels();
  $('objectMapInfo').textContent='Показано '+found.length+' из '+DB.objects.length+' объектов. Подписи площадок появляются при приближении карты. Красные точки — площадки с назначенной группой; серые — остальные.';
  if(found.length){const bounds=L.latLngBounds(found.map(o=>[Number(o.lat),Number(o.lon)]));objectsMap.fitBounds(bounds.pad(.08));}
  setTimeout(()=>objectsMap.invalidateSize(),120);
