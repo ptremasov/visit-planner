@@ -24,12 +24,14 @@ function matrixCell(from,to){
  return colKey===undefined?null:row[colKey];
 }
 function dayDiff(a,b){return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)}
+function idxSafePrevious(v,list){const a=[...list].sort((x,y)=>x.date.localeCompare(y.date)||list.indexOf(x)-list.indexOf(y));const i=a.indexOf(v);return i>0?a[i-1]:null}
 function checkVisit(v){
  let o=getObj(v.id),out=[];
  if(!o){out.push(['bad','Площадка отсутствует в базе.']);return out}
  const currentKey=bioMatrixKey(o);
  if(!currentKey)out.push(['warn','Для категории «'+(o.bio_category||o.direction||'не определена')+'» нет категории в матрице. Автоматический интервал не рассчитывается.']);
- if(groupKey(o.group)==='8')out.push(['bad','Группа 8: карантин / очаг АЧС. Автоматическое назначение визита запрещено; требуется отдельное решение ответственного.']);
+ if(groupKey(o.group)==='8')out.push(['bad','Группа 8: карантин / очаг АЧС. После выхода из очага: душ, смена одежды, баня (2 подхода по 10 минут), 2 суток дома; вход на территорию площадки и в чистую зону не ранее чем через 14 дней. Требуется отдельное решение ответственного.']);
+ if(idxSafePrevious(v,visits)&&groupKey(getObj(idxSafePrevious(v,visits).id)?.group)==='8'&&dayDiff(idxSafePrevious(v,visits).date,v.date)<14)out.push(['bad','Правило 9: после посещения АЧС-позитивной площадки требуется 14 дней до следующего входа на территорию площадки / в чистую зону.']);
  if(o.caveat)out.push(['warn',o.caveat]);
  if(o.bio_note)out.push(['warn',o.bio_note]);
  if(o.bio_review_note&&String(o.bio_mapping_status||'').includes('review'))out.push(['warn',o.bio_review_note]);
@@ -52,14 +54,24 @@ function checkVisit(v){
  if(!out.length)out.push(['info','Нет выявленных замечаний по доступным данным. Это не является разрешением на визит.']);
  return out;
 }
-function render(){let sorted=[...visits].sort((a,b)=>a.date.localeCompare(b.date));$('visitCount').textContent=visits.length;$('dayCount').textContent=new Set(visits.map(v=>v.date)).size;let all=sorted.flatMap((v,i)=>checkVisit(v));$('reviewCount').textContent=all.filter(x=>x[0]==='warn'||x[0]==='bad').length;let dayGroups={};sorted.forEach(v=>{(dayGroups[v.date]??=[]).push(v)});$('routeInfo').innerHTML=routeSummaryHtml||'Маршрут ещё не построен. Время в пути и обратная дорога будут рассчитаны автоматически через Geoapify.';$('visits').innerHTML=sorted.length?sorted.map((v,i)=>{let o=getObj(v.id);let checks=checkVisit(v);return `<div class="visit"><div class="visithead"><strong>${i+1}. ${esc(o.name)}</strong><button class="secondary" onclick="removeVisit(${v.id})">Убрать</button></div><div class="small">${esc(v.date)} · ${esc(o.region)} · ${esc(o.group||'Группа не назначена')}</div><div class="row" style="margin-top:8px"><select onchange="updateVisit(${v.id},'zone',this.value)"><option ${v.zone==='Чистая зона'?'selected':''}>Чистая зона</option><option ${v.zone==='Грязная зона'?'selected':''}>Грязная зона</option><option ${v.zone==='КПП'?'selected':''}>КПП</option><option ${v.zone==='Лагуна'?'selected':''}>Лагуна</option><option ${v.zone==='Трупник'?'selected':''}>Трупник</option><option ${v.zone==='Офис / СКК / МХБ'?'selected':''}>Офис / СКК / МХБ</option><option ${v.zone==='Внешний объект'?'selected':''}>Внешний объект</option></select><input type="date" value="${esc(v.date)}" onchange="updateVisit(${v.id},'date',this.value)"><input type="number" min="15" step="15" value="${v.duration}" title="Длительность посещения, мин" onchange="updateVisit(${v.id},'duration',this.value)"></div>${checks.map(c=>`<div class="check ${c[0]}">${esc(c[1])}</div>`).join('')}<div class="small" style="margin-top:7px">${o.yandex?`<a href="${esc(o.yandex)}" target="_blank" rel="noopener">Открыть в Яндекс Картах ↗</a>`:''} ${o.google?` · <a href="${esc(o.google)}" target="_blank" rel="noopener">Google Maps ↗</a>`:''}</div></div>`}).join(''):'<p class="muted">Добавьте площадки из каталога.</p>';}
+function render(){let sorted=[...visits].sort((a,b)=>a.date.localeCompare(b.date));$('visitCount').textContent=visits.length;$('dayCount').textContent=new Set(visits.map(v=>v.date)).size;let all=sorted.flatMap((v,i)=>checkVisit(v));$('reviewCount').textContent=all.filter(x=>x[0]==='warn'||x[0]==='bad').length;let dayGroups={};sorted.forEach(v=>{(dayGroups[v.date]??=[]).push(v)});$('routeInfo').innerHTML=routeSummaryHtml||'Маршрут ещё не построен. Время в пути и обратная дорога будут рассчитаны автоматически через Geoapify.';$('visits').innerHTML=sorted.length?sorted.map((v,i)=>{let o=getObj(v.id);let checks=checkVisit(v);return `<div class="visit"><div class="visithead"><strong>${i+1}. ${esc(o.name)}</strong><button class="secondary" onclick="removeVisit(${v.id})">Убрать</button></div><div class="small">${esc(v.date)} · ${esc(o.region)} · ${esc(o.group||'Группа не назначена')}</div><div class="row" style="margin-top:8px"><select onchange="updateVisit(${v.id},'zone',this.value)"><option ${v.zone==='Чистая зона'?'selected':''}>Чистая зона</option><option ${v.zone==='Грязная зона'?'selected':''}>Грязная зона</option><option ${v.zone==='КПП'?'selected':''}>КПП</option><option ${v.zone==='Лагуна'?'selected':''}>Лагуна</option><option ${v.zone==='Трупник'?'selected':''}>Трупник</option><option ${v.zone==='Офис / СКК / МХБ'?'selected':''}>Офис / СКК / МХБ</option><option ${v.zone==='Внешний объект'?'selected':''}>Внешний объект</option></select><input type="date" value="${esc(v.date)}" onchange="updateVisit(${v.id},'date',this.value)"><input type="number" min="15" step="15" value="${v.duration}" title="Длительность посещения, мин" onchange="updateVisit(${v.id},'duration',this.value)"></div>${checks.map(c=>`<div class="check ${c[0]}">${esc(c[1])}</div>`).join('')}<div class="small" style="margin-top:7px">${o.yandex?`<a href="${esc(o.yandex)}" target="_blank" rel="noopener">Открыть в Яндекс Картах ↗</a>`:''} ${o.google?` · <a href="${esc(o.google)}" target="_blank" rel="noopener">Google Maps ↗</a>`:''}</div></div>`}).join(''):'<p class="muted">Добавьте площадки из каталога.</p>';
+ if(autoUnscheduled.length)$('visits').innerHTML+='<div class="check warn"><b>Не распределены автоматически</b>'+autoUnscheduled.map(x=>'<div style="padding:7px 0;border-top:1px solid #e8d8b7"><b>'+esc(x.name)+'</b><br>'+esc(x.why)+'<br><button class="secondary" onclick="restoreUnscheduled('+x.id+')">Вернуть для ручного планирования</button></div>').join('')+'</div>';}
 
 function isWeekend(date){const d=new Date(date+'T12:00:00').getDay();return d===0||d===6}
 function addDays(date,n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
 function isGenericHealth(x){const h=String(x||'').toLowerCase();return !h||h==='не сопоставлен'||h.includes('группа назначена по пирамиде')||h.includes('не сопоставлен')}
 function siteText(o){return [o?.name,o?.site_type,o?.description].join(' ').toLowerCase()}
+function sameSKPhaseSequence(prev,candidate){
+ const p=getObj(prev.id),o=getObj(candidate.id);if(!p||!o||prev.zone!=='Чистая зона'||candidate.zone!=='Чистая зона')return false;
+ const exact=x=>DB.statuses.find(z=>z['Кандидат в базе координат']===x.name&&z['Результат сопоставления']==='Точное совпадение');
+ const a=exact(p),b=exact(o);if(!a||!b||a['Свинокомплекс/SOW FARMS']!==b['Свинокомплекс/SOW FARMS'])return false;
+ const fields=['РРСС/PRRS','РРСС вакцинальный/PRRS','Микоплазма Mycoplazma','Дизентирия Dyzentery','АПП','Илеит','АЧС'];
+ if(fields.some(k=>a[k]!==b[k]))return false;
+ const stage=x=>{const t=siteText(x);if(/репродуктор/.test(t))return 0;if(/откорм\s*1|доращивание\s*1|доращивание/.test(t))return 1;if(/откорм\s*2|фаза\s*2/.test(t))return 2;return -1};
+ const sa=stage(p),sb=stage(o);return sa>=0&&sb===sa+1;
+}
 function specialWait(prev,candidate,role){
- const p=getObj(prev.id),o=getObj(candidate.id);let n=Number(matrixCell(bioMatrixKey(p),bioMatrixKey(o)));
+ const p=getObj(prev.id),o=getObj(candidate.id);if(groupKey(p?.group)==='8')return 14;if(sameSKPhaseSequence(prev,candidate))return 0;let n=Number(matrixCell(bioMatrixKey(p),bioMatrixKey(o)));
  if(matrixCell(bioMatrixKey(p),bioMatrixKey(o))===null||matrixCell(bioMatrixKey(p),bioMatrixKey(o))===undefined||!Number.isFinite(n))return null;
  if(prev.zone==='Офис / СКК / МХБ'&&candidate.zone==='Чистая зона')n=Math.max(n,1);
  const pt=siteText(p),ct=siteText(o),r=String(role||'');
@@ -156,7 +168,7 @@ async function autoSchedulePlan(){
   else if(groupKey(o.group)==='8')why='Группа 8 / очаг АЧС: автоматическое планирование запрещено.';
   else if(v.zone==='Лагуна')why='Нужно сначала добавить посещение чистой зоны этой площадки.';
   else if(lastScheduled){const need=specialWait(lastScheduled,v,role);if(need===null)why='Пустая ячейка матрицы: требуется ручная проверка.';else why='Требуется выдержать '+need+' ноч. после предыдущего посещения либо проверить специальное правило.';}
-  unresolved.push({name:o?.name||String(v.id),why});
+  unresolved.push({id:v.id,name:o?.name||String(v.id),why});
  });
  visits=scheduled;autoUnscheduled=unresolved;invalidateRoutes();render();
  const lines=['Распределено автоматически: '+scheduled.length+' из '+(scheduled.length+unresolved.length)+' площадок.'];
@@ -171,6 +183,7 @@ async function autoSchedulePlan(){
 }
 let autoUnscheduled=[];
 $('autoSchedule').onclick=autoSchedulePlan;
+function restoreUnscheduled(id){const x=autoUnscheduled.find(v=>v.id===id);if(!x)return;autoUnscheduled=autoUnscheduled.filter(v=>v.id!==id);visits.push({id,date:$('startDate').value,zone:'Чистая зона',duration:60,reason:$('purpose').value||'Плановый визит'});invalidateRoutes();render()}
 function renderSourceRules(){
  const el=$('sourceRules');if(!el||!Array.isArray(DB.special_rules))return;
  el.innerHTML='<h3>Специальные правила исходной пирамиды</h3>'+DB.special_rules.map(r=>'<div class="check info"><b>'+r.number+'. '+esc(r.title)+'</b><br>'+esc(r.text)+'</div>').join('');
