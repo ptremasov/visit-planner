@@ -485,9 +485,21 @@ function orderedVisitsFromFeature(feature,items){
 }
 function bioOrderErrors(candidateVisits){
  const saved=visits;visits=candidateVisits.slice().sort((a,b)=>a.date.localeCompare(b.date));
- let errors=[];visits.forEach((v,i)=>checkVisit(v).forEach(c=>{
+ let errors=[];
+ visits.forEach(v=>checkVisit(v).forEach(c=>{
   if(c[0]==='bad'||(c[0]==='warn'&&c[1].startsWith('В исходной матрице пустая ячейка перехода')))errors.push(c[1]);
  }));
+ const role=$('role')?.value||'',byDate=new Map();
+ visits.forEach(v=>{if(!byDate.has(v.date))byDate.set(v.date,[]);byDate.get(v.date).push(v)});
+ byDate.forEach(day=>{
+  const accepted=[];
+  day.forEach(v=>{
+   if(!sameDaySpecialAllowed(accepted,v,role))errors.push('Нарушено специальное правило совместного посещения в один день: '+(getObj(v.id)?.name||v.id)+'.');
+   const prev=accepted[accepted.length-1];
+   if(prev&&sameSKPhaseSequence(v,prev))errors.push('Нарушена последовательность чистых зон одного СК: возврат на предыдущую технологическую фазу в тот же день.');
+   accepted.push(v);
+  });
+ });
  visits=saved;return [...new Set(errors)];
 }
 function fmtMin(sec){let m=Math.round(Number(sec||0)/60);return Math.floor(m/60)+' ч '+(m%60)+' мин'}
